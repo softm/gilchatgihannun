@@ -194,7 +194,7 @@ function init(){if(!window.maplibregl){$('map-loading').textContent='지도 구�
     const center=new URLSearchParams(location.search).get('center');
     if(center && /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(center)){
       const [lat,lng]=center.split(',').map(Number);
-      if(validPoint({lat,lng})) map.easeTo({center:[lng,lat],duration:0});
+      if(validPoint({lat,lng})){state.follow=false;map.easeTo({center:[lng,lat],duration:0});}
     }});
   map.on('error',e=>{if(!map.isStyleLoaded()){$('map-loading').textContent='지도 서버 연결을 확인해 주세요. 인터넷 연결 후 새로고침할 수 있습니다.';}console.warn('지도 오류',e.error?.message);});
   map.on('click',e=>{if(drag||e.originalEvent.target.closest('button'))return;state.follow=false;const p={lat:e.lngLat.lat,lng:e.lngLat.lng};state.probe=p;handle?.setLngLat(e.lngLat);search(p);});
