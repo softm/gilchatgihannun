@@ -1,3 +1,4 @@
+import {openLinkActions} from './vendor/link-actions-0.4.46.js';
 import {distance,bearing,normalize,deltaAngle,formatDistance,formatDuration,sanitizeStops,wingLayout,wingCenter,wingFooter,wingRadius,restoreJourney,journeySnapshot,coordinateChoice,clampPointer,distanceToLine,maneuverText,validPoint} from './core.js?v=20261031.4';
 import {CONFIG,nearby,routes as fetchRoutes} from './providers.js?v=20261031.4';
 import {rasterAdapter} from './raster-map.js?v=20261031.4';
@@ -183,7 +184,18 @@ function drawHUD(){requestAnimationFrame(drawHUD);if(state.mode==='map'||$('hud'
 function init(){if(!window.maplibregl){$('map-loading').textContent='지도 구성 파일을 불러오지 못했습니다. 새로고침해 주세요.';return;}
   try{map=new maps.Map({container:'map',style:CONFIG.style,center:[state.origin.lng,state.origin.lat],zoom:15,pitch:45,maxPitch:65,attributionControl:true});}
   catch(e){if(!window.L){$('map-loading').textContent='지도 초기화 실패 · 브라우저를 업데이트해 주세요.';return;}maps=rasterAdapter();raster=true;state.pitch=0;map=new maps.Map({container:'map',center:[state.origin.lng,state.origin.lat],zoom:15});$('view-mode').textContent='2D';$('view-mode').disabled=true;toast('이 기기는 2D 지도로 탐색합니다.');}
-  map.on('load',()=>{$('map-loading').hidden=true;createHandle();updateOrigin(state.origin,state.manualOrigin?'선택한 위치에서 출발':'지도 중심에서 출발');renderStops();updateTrace();if(nativeBridge()){$('overlay').hidden=false;window.GilchatgiNative.ready();}else locate({preserveOrigin:true});});
+  $('share-map').onclick=()=>{
+    const center=map.getCenter?.() || map.unproject([$('map').clientWidth/2,$('map').clientHeight/2]);
+    const url=new URL(location.pathname,location.origin);
+    url.searchParams.set('center',[center.lat.toFixed(6),center.lng.toFixed(6)].join(','));
+    openLinkActions(document,{title:'길찾기한눈 · 지도 중심',url:url.href});
+  };
+  map.on('load',()=>{$('map-loading').hidden=true;createHandle();updateOrigin(state.origin,state.manualOrigin?'선택한 위치에서 출발':'지도 중심에서 출발');renderStops();updateTrace();if(nativeBridge()){$('overlay').hidden=false;window.GilchatgiNative.ready();}else locate({preserveOrigin:true});
+    const center=new URLSearchParams(location.search).get('center');
+    if(center && /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(center)){
+      const [lat,lng]=center.split(',').map(Number);
+      if(validPoint({lat,lng})) map.easeTo({center:[lng,lat],duration:0});
+    }});
   map.on('error',e=>{if(!map.isStyleLoaded()){$('map-loading').textContent='지도 서버 연결을 확인해 주세요. 인터넷 연결 후 새로고침할 수 있습니다.';}console.warn('지도 오류',e.error?.message);});
   map.on('click',e=>{if(drag||e.originalEvent.target.closest('button'))return;state.follow=false;const p={lat:e.lngLat.lat,lng:e.lngLat.lng};state.probe=p;handle?.setLngLat(e.lngLat);search(p);});
   map.on('dragstart',()=>{if(!drag)state.follow=false;});map.on('move',()=>{scheduleHandle();if(!$('wings').hidden&&!wingFrame)wingFrame=requestAnimationFrame(()=>{wingFrame=null;showWings();});});
