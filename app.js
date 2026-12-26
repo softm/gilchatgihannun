@@ -185,7 +185,7 @@ function init(){if(!window.maplibregl){$('map-loading').textContent='지도 구�
   try{map=new maps.Map({container:'map',style:CONFIG.style,center:[state.origin.lng,state.origin.lat],zoom:15,pitch:45,maxPitch:65,attributionControl:true});}
   catch(e){if(!window.L){$('map-loading').textContent='지도 초기화 실패 · 브라우저를 업데이트해 주세요.';return;}maps=rasterAdapter();raster=true;state.pitch=0;map=new maps.Map({container:'map',center:[state.origin.lng,state.origin.lat],zoom:15});$('view-mode').textContent='2D';$('view-mode').disabled=true;toast('이 기기는 2D 지도로 탐색합니다.');}
   $('share-map').onclick=()=>{
-    const center=map.getCenter?.() || map.unproject([map.getContainer().clientWidth/2,map.getContainer().clientHeight/2]);
+    const center=map.getCenter?.() || map.unproject([$('map').clientWidth/2,$('map').clientHeight/2]);
     const url=new URL(location.pathname,location.origin);
     url.searchParams.set('center',[center.lat.toFixed(6),center.lng.toFixed(6)].join(','));
     openLinkActions(document,{title:'길찾기한눈 · 지도 중심',url:url.href});
