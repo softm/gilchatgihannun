@@ -15,7 +15,7 @@ export function rasterAdapter(){
   unproject(p){const q=this.map.containerPointToLatLng(p);return {lat:q.lat,lng:q.lng};}
   panBy(p){this.map.panBy(p,{animate:false});}
   flyTo(o){if(o.center)this.map.flyTo([o.center[1],o.center[0]],o.zoom??this.map.getZoom(),{duration:.5});}
-  easeTo(o){if(o.center)this.map.panTo([o.center[1],o.center[0]],{animate:false});}
+  easeTo(o){if(o.center&&Number.isFinite(o.zoom))return this.map.setView([o.center[1],o.center[0]],o.zoom,{animate:false});if(o.center)this.map.panTo([o.center[1],o.center[0]],{animate:false});}
   fitBounds(b,o){if(b.points.length)this.map.fitBounds(b.points,{paddingTopLeft:[o.padding.left,o.padding.top],paddingBottomRight:[o.padding.right,o.padding.bottom],maxZoom:o.maxZoom});}
   resize(){this.map.invalidateSize();}
  }
