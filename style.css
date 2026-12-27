@@ -44,3 +44,8 @@
 .map-tools > button{flex-shrink:0;min-width:44px;min-height:44px;box-sizing:border-box}
 .map-tools{gap:6px;right:max(8px,env(safe-area-inset-right));max-height:calc(100% - 120px);overflow-y:auto}
 }
+
+/* hannun-map-web 0.4.51 · compact navigation · ae0521b916c0b05d338ac2fd3d222d359b23f4e1 */
+.mode-tabs{min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+.mode-tabs button{flex:none;min-height:44px}
+@media(max-width:375px){.mode-tabs button{padding-inline:7px}}
