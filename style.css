@@ -34,3 +34,13 @@
 .wing-dismiss{height:28px;font-size:10px;padding:4px 8px;color:#7b8981;border-color:#e5ebe5}
 #wing-items button.set-origin{width:90px}
 #wing-items button.more-places{width:124px}
+
+/* softm/hannun-map-web v0.4.49 · b19fe4d88fd69ad1fbbc5f90716c22fd65f4dc9d · src/ui.css (host selectors) */
+#recenter{color:var(--hn-locate-color,#1565c0)}
+#focus:not(.active){color:var(--hn-surface-icon-color,#6841b8)}
+#view-mode:not(.active){color:var(--hn-layers-color,#076e87)}
+#north:not(.active){color:var(--hn-zoom-color,#334e68)}
+@media(max-width:1000px){
+.map-tools > button{flex-shrink:0;min-width:44px;min-height:44px;box-sizing:border-box}
+.map-tools{gap:6px;right:max(8px,env(safe-area-inset-right));max-height:calc(100% - 120px);overflow-y:auto}
+}
