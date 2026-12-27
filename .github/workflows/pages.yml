@@ -26,7 +26,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir -p _site/vendor
-          cp index.html style.css region-fallback-0.4.56.js location-help-0.4.55.js app.js core.js providers.js raster-map.js icon.svg _site/
+          cp shell-update-0.4.57.js index.html style.css region-fallback-0.4.56.js location-help-0.4.55.js app.js core.js providers.js raster-map.js icon.svg _site/
           cp -R vendor/. _site/vendor/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
