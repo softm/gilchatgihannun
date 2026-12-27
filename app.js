@@ -1,3 +1,4 @@
+import {createRegionFallback} from './region-fallback-0.4.56.js';
 import {createResultFit} from './vendor/explore-0.4.47.js';
 import {openLinkActions} from './vendor/link-actions-0.4.46.js';
 import {distance,bearing,normalize,deltaAngle,formatDistance,formatDuration,sanitizeStops,wingLayout,wingCenter,wingFooter,wingRadius,restoreJourney,journeySnapshot,coordinateChoice,clampPointer,distanceToLine,maneuverText,validPoint} from './core.js?v=20261031.4';
@@ -149,7 +150,7 @@ function updateInstruction(){if(!state.routes.length)return;const target=state.s
 }
 function nativeBridge(){return typeof window.GilchatgiNative!=='undefined';}
 function syncNative(){if(!nativeBridge())return;try{window.GilchatgiNative.setJourney(JSON.stringify({active:state.nav,origin:state.origin,stops:state.stops,next:state.next,route:state.routes[state.selected]?.geometry?.coordinates||[],trace:state.trace.slice(-3000)}));}catch{}}
-function onPosition(p){if(!validPoint(p))return;state.gps={lat:p.lat,lng:p.lng,accuracy:p.accuracy??30,speed:p.speed??0,time:Date.now()};if(Number.isFinite(p.heading)&&p.speed>1){state.heading=normalize(p.heading);state.hasHeading=true;}
+function onPosition(p){if(!validPoint(p))return;routeRegion?.cancel();state.gps={lat:p.lat,lng:p.lng,accuracy:p.accuracy??30,speed:p.speed??0,time:Date.now()};if(Number.isFinite(p.heading)&&p.speed>1){state.heading=normalize(p.heading);state.hasHeading=true;}
   $('location-status').textContent=originDetails();
   if(!state.manualOrigin&&!state.nav&&state.routes.length===0){updateOrigin(state.gps,'현재 위치');lineSource('plan',[[state.origin.lng,state.origin.lat],...state.stops.map(p=>[p.lng,p.lat])],'#618c76',2,[2,3]);}
   if(!gpsMarker){const el=make('div','gps-marker');el.append(make('span','gps-arrow'));gpsMarker=new maps.Marker({element:el}).setLngLat([p.lng,p.lat]).addTo(map);}else gpsMarker.setLngLat([p.lng,p.lat]);gpsMarker.setRotation(state.heading);
@@ -160,8 +161,29 @@ function onPosition(p){if(!validPoint(p))return;state.gps={lat:p.lat,lng:p.lng,a
   if(state.follow)map.easeTo({center:[p.lng,p.lat],bearing:$('north').dataset.follow==='true'?state.heading:0,duration:700});updateInstruction();
 }
 async function recalculateRemaining(){const remaining=state.stops.slice(state.next);if(!remaining.length)return;state.stops=remaining;state.next=0;state.manualOrigin=false;updateOrigin(state.gps,'현재 위치');invalidateRoute();renderStops();await calculateRoute();if(state.routes.length){state.nav=true;state.follow=true;$('start-nav').textContent='안내 종료';syncNative();}}
-function locate(options={}){if(!options.preserveOrigin){state.manualOrigin=false;if(state.gps&&!state.routes.length)updateOrigin(state.gps,'현재 위치');persist();}state.follow=!state.manualOrigin;if(nativeBridge()){window.GilchatgiNative.requestLocation();return;}if(!navigator.geolocation){if(!options.preserveOrigin)void import('./location-help-0.4.55.js').then(({showLocationHelp})=>showLocationHelp({reason:'unsupported'},{retry:()=>locate()})).catch(()=>{});toast('이 브라우저는 위치 기능을 지원하지 않습니다.');return;}if(watch!==null){if(state.gps)map.flyTo({center:[state.gps.lng,state.gps.lat],zoom:16});return;}
-  watch=navigator.geolocation.watchPosition(p=>onPosition({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,heading:p.coords.heading,speed:p.coords.speed}),e=>{$('location-status').textContent=state.manualOrigin?originDetails():'위치를 사용할 수 없습니다 · 지도에서 출발점을 지정하세요';toast(e.code===1?'위치 권한을 허용하면 내 위치에서 출발할 수 있습니다.':'현재 위치를 확인하지 못했습니다. 지도에서 탐색할 수 있습니다.');navigator.geolocation.clearWatch(watch);watch=null;if(!options.preserveOrigin)void import('./location-help-0.4.55.js').then(({showLocationHelp})=>showLocationHelp(e,{retry:()=>locate()})).catch(()=>{});},{enableHighAccuracy:true,maximumAge:3000,timeout:15000});}
+let routeRegion,routeError;
+function routeFallback(){
+ return routeRegion??=createRegionFallback({
+  site:'gilchatgihannun',host:$('map'),
+  enabled:()=>!state.nav&&!state.routes.length&&!state.manualOrigin&&!state.stops.length,
+  read:()=>{const p=map.getCenter?.()||map.unproject([$('map').clientWidth/2,$('map').clientHeight/2]);return {lat:p.lat,lng:p.lng,zoom:map.getZoom?.()}},
+  retry:()=>locate(),help:()=>import('./location-help-0.4.55.js').then(m=>m.showLocationHelp(routeError,{retry:()=>locate()})),
+  move:({lat,lng,zoom,label})=>{
+   cancelNearbyFit();map.flyTo({center:[lng,lat],zoom});
+   updateOrigin({lat,lng},label+' · 출발지 지정 가능');
+   handle?.setLngLat([lng,lat]);
+  }
+ })
+}
+function locate(options={}){
+ const token=routeFallback().begin();
+ function failed(error){
+  routeError=error;
+  if(options.preserveOrigin&&new URLSearchParams(location.search).has('center'))return;
+  routeFallback().restore(token)
+ }
+if(!options.preserveOrigin){state.manualOrigin=false;if(state.gps&&!state.routes.length)updateOrigin(state.gps,'현재 위치');persist();}state.follow=!state.manualOrigin;if(nativeBridge()){window.GilchatgiNative.requestLocation();return;}if(!navigator.geolocation){failed({reason:'unsupported'});toast('이 브라우저는 위치 기능을 지원하지 않습니다.');return;}if(watch!==null){if(state.gps)map.flyTo({center:[state.gps.lng,state.gps.lat],zoom:16});return;}
+  watch=navigator.geolocation.watchPosition(p=>onPosition({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,heading:p.coords.heading,speed:p.coords.speed}),e=>{$('location-status').textContent=state.manualOrigin?originDetails():'위치를 사용할 수 없습니다 · 지도에서 출발점을 지정하세요';toast(e.code===1?'위치 권한을 허용하면 내 위치에서 출발할 수 있습니다.':'현재 위치를 확인하지 못했습니다. 지도에서 탐색할 수 있습니다.');navigator.geolocation.clearWatch(watch);watch=null;failed(e);},{enableHighAccuracy:true,maximumAge:3000,timeout:15000});}
 window.onNativeJourneyTrace=trace=>{if(Array.isArray(trace)&&trace.length){state.trace=trace.filter(p=>Array.isArray(p)&&validPoint({lng:p[0],lat:p[1]})).slice(-3000);updateTrace();persist();}};
 window.onNativeJourneyNext=(next,active)=>{if(state.routes.length){state.next=Math.min(next,state.stops.length);state.nav=active;$('start-nav').textContent=active?'안내 종료':'안내 시작';updateInstruction();}};
 window.onNativePosition=p=>onPosition(p);
