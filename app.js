@@ -1,3 +1,4 @@
+import {createResultFit} from './vendor/explore-0.4.47.js';
 import {openLinkActions} from './vendor/link-actions-0.4.46.js';
 import {distance,bearing,normalize,deltaAngle,formatDistance,formatDuration,sanitizeStops,wingLayout,wingCenter,wingFooter,wingRadius,restoreJourney,journeySnapshot,coordinateChoice,clampPointer,distanceToLine,maneuverText,validPoint} from './core.js?v=20261031.4';
 import {CONFIG,nearby,routes as fetchRoutes} from './providers.js?v=20261031.4';
@@ -77,8 +78,19 @@ function moveDrag(e){if(!drag||drag.pointer!==e.pointerId)return;e.preventDefaul
 }
 function endDrag(e){if(!drag||drag.pointer!==e.pointerId)return;const selected=candidateAt(e);const cancelled=e.type==='pointercancel';try{drag.el.releasePointerCapture(e.pointerId);}catch{}const anchor=drag.anchor;drag=null;map.dragPan.enable();clearTimeout(searchTimer);if(!state.probe)state.probe=anchor;suppressHandleClickUntil=Date.now()+300;if(cancelled){hideWings();return;}if(selected)addStop(selected);else if(state.probe)search(state.probe);}
 function hideWings(){searchSeq++;searchController?.abort();clearTimeout(searchTimer);$('wings').hidden=true;state.probe=null;state.poi=[];wingRenderKey=null;wingPoints=[];hovered=null;placeMarkers.forEach(m=>m.remove());placeMarkers=[];$('search-status').textContent='';if(map?.getSource('drag-link'))map.getSource('drag-link').setData(feature([]));}
-async function search(point){if(!validPoint(point))return;if(innerWidth<=760){document.body.classList.add('panel-collapsed');$('toggle-panel').textContent='펼치기 ⌃';}point={lat:point.lat,lng:point.lng};handle?.setLngLat(point);state.follow=false;state.probe=point;state.page=0;const seq=++searchSeq;searchController?.abort();searchController=new AbortController();state.poi=[];showWings();$('search-status').textContent='주변 장소를 찾는 중…';
-  try{const items=await nearby(point,state.category,state.radius,searchController.signal);if(seq!==searchSeq)return;state.poi=items;showWings();$('search-status').textContent=`OpenStreetMap 등록 장소 ${items.length}곳 · 기준점 반경 ${formatDistance(state.radius)}${items.length?'':' · 다른 지점이나 반경을 선택해 보세요'}`;}
+let fitGeneration=0;
+const nearbyFit=createResultFit($('map'),({center,zoom})=>{
+  if(!map||state.nav)return;
+  map.easeTo({center:[center.lng,center.lat],zoom:zoom-(raster?0:1),duration:0});
+},{maxZoom:18,padding:140});
+function cancelNearbyFit(){fitGeneration++;nearbyFit.cancel()}
+async function search(point,fit=false){
+  cancelNearbyFit();
+  const generation=fitGeneration;
+  if(!validPoint(point))return;if(innerWidth<=760){document.body.classList.add('panel-collapsed');$('toggle-panel').textContent='펼치기 ⌃';}point={lat:point.lat,lng:point.lng};handle?.setLngLat(point);state.follow=false;state.probe=point;state.page=0;const seq=++searchSeq;searchController?.abort();searchController=new AbortController();state.poi=[];showWings();$('search-status').textContent='주변 장소를 찾는 중…';
+  try{const items=await nearby(point,state.category,state.radius,searchController.signal);if(seq!==searchSeq)return;state.poi=items;
+    if(fit&&items.length&&generation===fitGeneration)nearbyFit.request([point,...items]);
+    showWings();$('search-status').textContent=`OpenStreetMap 등록 장소 ${items.length}곳 · 기준점 반경 ${formatDistance(state.radius)}${items.length?'':' · 다른 지점이나 반경을 선택해 보세요'}`;}
   catch(e){if(seq!==searchSeq)return;$('search-status').textContent='장소 조회 실패 · 지도를 다시 누르면 재시도합니다.';toast('장소 서버에 연결하지 못했습니다. 위치를 직접 목적지로 지정할 수 있습니다.');state.poi=[];showWings();}
 }
 function showWings(){
@@ -130,7 +142,7 @@ function renderRoutes(){
   state.routes.forEach((r,i)=>{const b=make('button',`route-card${i===state.selected?' selected':''}`);b.append(make('strong','',formatDuration(r.duration)),make('small','',formatDistance(r.distance)),make('span','',`${i===0?'기본 경로':`대안 경로 ${i}`} · 차량 / 실시간 교통 미반영`));b.onclick=()=>{state.selected=i;state.nav=false;state.next=0;stepIndex=0;renderRoutes();fitRoute();syncNative();};$('route-results').append(b);});
   $('navigation').hidden=!state.routes.length;$('start-nav').textContent=state.nav?'안내 종료':'안내 시작';updateInstruction();
 }
-function fitRoute(){const r=state.routes[state.selected];if(!r)return;const b=new maps.LngLatBounds();r.geometry.coordinates.forEach(p=>b.extend(p));const mobile=innerWidth<=760;map.fitBounds(b,{padding:{top:100,bottom:mobile?Math.round($('map').clientHeight*.49):110,left:50,right:65},maxZoom:16,pitch:state.pitch});}
+function fitRoute(){cancelNearbyFit();const r=state.routes[state.selected];if(!r)return;const b=new maps.LngLatBounds();r.geometry.coordinates.forEach(p=>b.extend(p));const mobile=innerWidth<=760;map.fitBounds(b,{padding:{top:100,bottom:mobile?Math.round($('map').clientHeight*.49):110,left:50,right:65},maxZoom:16,pitch:state.pitch});}
 function updateInstruction(){if(!state.routes.length)return;const target=state.stops[state.next];if(!target){$('next-instruction').textContent='모든 목적지를 방문했습니다.';return;}
   const steps=(state.routes[state.selected].legs[state.next]?.steps||[]);if(state.gps&&steps.length){let closest=stepIndex,d=Infinity;for(let i=stepIndex;i<steps.length;i++){const p=steps[i].maneuver.location;const n=distance(state.gps,{lng:p[0],lat:p[1]});if(n<d){d=n;closest=i;}}if(d<70)stepIndex=closest;}
   const step=steps[Math.min(stepIndex+1,Math.max(0,steps.length-1))];$('next-instruction').textContent=`${state.next+1}. ${target.name}${state.gps?' · 직선 '+formatDistance(distance(state.gps,target)):''}${step?' / '+maneuverText(step):''}`;
@@ -184,6 +196,7 @@ function drawHUD(){requestAnimationFrame(drawHUD);if(state.mode==='map'||$('hud'
 function init(){if(!window.maplibregl){$('map-loading').textContent='지도 구성 파일을 불러오지 못했습니다. 새로고침해 주세요.';return;}
   try{map=new maps.Map({container:'map',style:CONFIG.style,center:[state.origin.lng,state.origin.lat],zoom:15,pitch:45,maxPitch:65,attributionControl:true});}
   catch(e){if(!window.L){$('map-loading').textContent='지도 초기화 실패 · 브라우저를 업데이트해 주세요.';return;}maps=rasterAdapter();raster=true;state.pitch=0;map=new maps.Map({container:'map',center:[state.origin.lng,state.origin.lat],zoom:15});$('view-mode').textContent='2D';$('view-mode').disabled=true;toast('이 기기는 2D 지도로 탐색합니다.');}
+  for(const type of ['pointerdown','wheel'])$('map').addEventListener(type,cancelNearbyFit,{passive:true});
   $('share-map').onclick=()=>{
     const center=map.getCenter?.() || map.unproject([$('map').clientWidth/2,$('map').clientHeight/2]);
     const url=new URL(location.pathname,location.origin);
@@ -198,15 +211,15 @@ function init(){if(!window.maplibregl){$('map-loading').textContent='지도 구�
     }});
   map.on('error',e=>{if(!map.isStyleLoaded()){$('map-loading').textContent='지도 서버 연결을 확인해 주세요. 인터넷 연결 후 새로고침할 수 있습니다.';}console.warn('지도 오류',e.error?.message);});
   map.on('click',e=>{if(drag||e.originalEvent.target.closest('button'))return;state.follow=false;const p={lat:e.lngLat.lat,lng:e.lngLat.lng};state.probe=p;handle?.setLngLat(e.lngLat);search(p);});
-  map.on('dragstart',()=>{if(!drag)state.follow=false;});map.on('move',()=>{scheduleHandle();if(!$('wings').hidden&&!wingFrame)wingFrame=requestAnimationFrame(()=>{wingFrame=null;showWings();});});
+  map.on('dragstart',()=>{cancelNearbyFit();if(!drag)state.follow=false;});map.on('move',()=>{scheduleHandle();if(!$('wings').hidden&&!wingFrame)wingFrame=requestAnimationFrame(()=>{wingFrame=null;showWings();});});
   document.addEventListener('pointermove',moveDrag,{passive:false});document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);
   $('wing-cancel').onclick=hideWings;$('locate').onclick=locate;$('recenter').onclick=locate;
   $('add').onclick=()=>{const p=state.stops.at(-1)||state.origin;state.follow=false;map.flyTo({center:[p.lng,p.lat],zoom:16});search(p);};
   $('clear').onclick=()=>{if(state.stops.length&&!confirm('동선의 모든 목적지를 지울까요?'))return;state.stops=[];hideWings();changed();handle.setLngLat([state.origin.lng,state.origin.lat]);};
   $('route').onclick=calculateRoute;$('optimize').onchange=invalidateRoute;$('overview').onclick=fitRoute;
   $('start-nav').onclick=()=>{if(state.nav){state.nav=false;syncNative();$('start-nav').textContent='안내 시작';return;}if(!state.gps||Date.now()-state.gps.time>30000){locate();toast('현재 위치를 확인한 뒤 안내를 시작해 주세요.');return;}if(distance(state.gps,state.origin)>150){state.manualOrigin=false;updateOrigin(state.gps,'현재 위치');persist();invalidateRoute();renderStops();calculateRoute();toast('현재 위치를 출발지로 경로를 갱신합니다.');return;}state.nav=true;state.next=0;state.follow=true;stepIndex=0;syncNative();$('start-nav').textContent='안내 종료';enableOrientation();toast('GPS 안내를 시작합니다. 이동 궤적이 이 기기에 저장됩니다.');};
-  $$('.category-bar button').forEach(b=>b.onclick=()=>{state.category=b.dataset.category;$$('.category-bar button').forEach(x=>x.classList.toggle('selected',x===b));search(state.probe||state.stops.at(-1)||state.gps||state.origin);});
-  $('radius').onchange=()=>{state.radius=Number($('radius').value);search(state.probe||state.gps||state.origin);};
+  $$('.category-bar button').forEach(b=>b.onclick=()=>{state.category=b.dataset.category;$$('.category-bar button').forEach(x=>x.classList.toggle('selected',x===b));search(state.probe||state.stops.at(-1)||state.gps||state.origin,true);});
+  $('radius').onchange=()=>{state.radius=Number($('radius').value);search(state.probe||state.gps||state.origin,true);};
   $('view-mode').onclick=()=>{state.pitch=state.pitch===0?45:state.pitch===45?60:0;$('view-mode').textContent=state.pitch===0?'2D':state.pitch===45?'2.5D':'3D';map.easeTo({pitch:state.pitch});if(state.pitch===60&&!map.getLayer('buildings-3d')){const building=map.getStyle().layers.find(l=>l['source-layer']==='building'&&l.type==='fill');if(building)map.addLayer({id:'buildings-3d',type:'fill-extrusion',source:building.source,'source-layer':'building',minzoom:14,paint:{'fill-extrusion-color':'#bbcdbf','fill-extrusion-height':['to-number',['coalesce',['get','render_height'],['get','height']],8],'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':.75}});}};
   $('north').onclick=()=>{const follow=$('north').dataset.follow!=='true';$('north').dataset.follow=String(follow);$('north').textContent=follow?'방향 ↑':'N ↑';map.easeTo({bearing:follow?state.heading:0});enableOrientation();};
   $('focus').onclick=()=>{state.focus=(state.focus+1)%3;document.body.classList.toggle('focus-expanded',state.focus===1);document.body.classList.toggle('focus-full',state.focus===2);map.resize();};
