@@ -36,7 +36,10 @@ function renderStops(){
   lineSource('plan',[[state.origin.lng,state.origin.lat],...state.stops.map(p=>[p.lng,p.lat])],'#618c76',2,[2,3]);
 }
 function reorder(i,d){[state.stops[i],state.stops[i+d]]=[state.stops[i+d],state.stops[i]];changed();}
-function addStop(p){if(p.id==='coordinate')p={...p,id:`point-${Date.now()}`};if(state.stops.length>=12)return toast('목적지는 최대 12곳까지 추가할 수 있습니다.');if(state.stops.some(s=>s.id===p.id))return toast('이미 동선에 있는 장소입니다.');state.stops.push(...sanitizeStops([p]));hideWings();document.body.classList.remove('panel-collapsed');$('toggle-panel').textContent='접기 ⌄';changed();toast(`${state.stops.length}번째 목적지에 추가했습니다.`);handle.setLngLat([p.lng,p.lat]);$('hint').textContent='목적지를 길게 눌러 다음 장소를 연결하세요';}
+function samePosition(a,b){
+  return validPoint(a)&&validPoint(b)&&Math.abs(a.lng-b.lng)<1e-6&&Math.abs(a.lat-b.lat)<1e-6;
+}
+function addStop(p){if(samePosition(p,state.origin))return toast('출발지는 목적지에서 제외합니다.');if(p.id==='coordinate')p={...p,id:`point-${Date.now()}`};if(state.stops.length>=12)return toast('목적지는 최대 12곳까지 추가할 수 있습니다.');if(state.stops.some(s=>s.id===p.id||samePosition(s,p)))return toast('이미 동선에 있는 장소입니다.');state.stops.push(...sanitizeStops([p]));hideWings();document.body.classList.remove('panel-collapsed');$('toggle-panel').textContent='접기 ⌄';changed();toast(`${state.stops.length}번째 목적지에 추가했습니다.`);handle.setLngLat([p.lng,p.lat]);$('hint').textContent='목적지를 길게 눌러 다음 장소를 연결하세요';}
 function bindLongPress(el,p){let timer,start;el.addEventListener('pointerdown',e=>{if(e.button!==0)return;start={x:e.clientX,y:e.clientY};timer=setTimeout(()=>{timer=null;startDrag(e,el,p);},450);});el.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>9)clearTimeout(timer);});for(const name of ['pointerup','pointercancel','pointerleave'])el.addEventListener(name,()=>clearTimeout(timer));el.addEventListener('contextmenu',e=>e.preventDefault());}
 function pointerBounds(){
   const root=$('map-shell').getBoundingClientRect(),topBar=document.querySelector('.map-top').getBoundingClientRect(),bottomBar=document.querySelector('.map-bottom').getBoundingClientRect();
@@ -131,7 +134,19 @@ function showWings(){
 }
 
 async function calculateRoute(){if(!state.stops.length)return;const seq=++routeSeq;routeController?.abort();routeController=new AbortController();hideWings();$('route').disabled=true;$('route').textContent='경로를 계산하는 중…';
-  try{const result=await fetchRoutes(state.origin,[...state.stops],$('optimize').checked,routeController.signal);if(seq!==routeSeq)return;state.routes=result.routes.slice(0,3);state.stops=result.stops;state.selected=0;state.nav=false;state.next=0;stepIndex=0;renderStops();renderRoutes();fitRoute();persist();syncNative();toast(state.routes.length>1?`${state.routes.length}개 경로를 비교할 수 있습니다.`:'이 동선에서 제공되는 차량 경로는 1개입니다.');}
+  try{
+    const optimize=$('optimize').checked;
+    const stops=state.stops.filter(p=>!samePosition(p,state.origin));
+    if(!stops.length){toast('출발지와 다른 목적지를 추가하세요.');return}
+    const result=await fetchRoutes(state.origin,stops.slice(),optimize,routeController.signal);
+    if(seq!==routeSeq)return;
+    if(!Array.isArray(result.stops)||result.stops.length!==stops.length||
+      result.stops.some(p=>!stops.some(q=>samePosition(p,q)))||
+      stops.some(p=>!result.stops.some(q=>samePosition(p,q)))||
+      !samePosition(stops.at(-1),result.stops.at(-1))||
+      (!optimize&&result.stops.some((p,i)=>!samePosition(p,stops[i]))))
+      throw new Error('경로의 방문 순서가 달라졌습니다. 다시 탐색하세요.');
+    state.routes=result.routes.slice(0,3);state.stops=optimize?result.stops:stops;state.selected=0;state.nav=false;state.next=0;stepIndex=0;renderStops();renderRoutes();fitRoute();persist();syncNative();toast(state.routes.length>1?`${state.routes.length}개 경로를 비교할 수 있습니다.`:'이 동선에서 제공되는 차량 경로는 1개입니다.');}
   catch(e){if(seq===routeSeq)toast(e.name==='AbortError'?'경로 요청 시간이 초과되었습니다.':e.message);}
   finally{if(seq===routeSeq){$('route').disabled=!state.stops.length;$('route').textContent='경로 다시 탐색 ↗';}}
 }
