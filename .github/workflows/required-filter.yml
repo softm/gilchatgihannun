@@ -16,3 +16,5 @@ jobs:
           node --input-type=module --check < required-filter-0.4.64.js
           grep -Fq 'required-filter-0.4.64.js' app.js
           grep -Fq 'mountHannunFilter(' app.js
+      - name: Verify Pages output
+        run: sh scripts/build-pages.sh
