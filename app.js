@@ -1,3 +1,4 @@
+import {mountHannunFilter} from './required-filter-0.4.64.js';
 import {createRegionFallback} from './region-fallback-0.4.56.js';
 import {createResultFit} from './vendor/explore-0.4.47.js';
 import {openLinkActions} from './vendor/link-actions-0.4.46.js';
@@ -256,6 +257,22 @@ function init(){if(!window.maplibregl){$('map-loading').textContent='지도 구�
   $('route').onclick=calculateRoute;$('optimize').onchange=invalidateRoute;$('overview').onclick=fitRoute;
   $('start-nav').onclick=()=>{if(state.nav){state.nav=false;syncNative();$('start-nav').textContent='안내 시작';return;}if(!state.gps||Date.now()-state.gps.time>30000){locate();toast('현재 위치를 확인한 뒤 안내를 시작해 주세요.');return;}if(distance(state.gps,state.origin)>150){state.manualOrigin=false;updateOrigin(state.gps,'현재 위치');persist();invalidateRoute();renderStops();calculateRoute();toast('현재 위치를 출발지로 경로를 갱신합니다.');return;}state.nav=true;state.next=0;state.follow=true;stepIndex=0;syncNative();$('start-nav').textContent='안내 종료';enableOrientation();toast('GPS 안내를 시작합니다. 이동 궤적이 이 기기에 저장됩니다.');};
   $$('.category-bar button').forEach(b=>b.onclick=()=>{state.category=b.dataset.category;$$('.category-bar button').forEach(x=>x.classList.toggle('selected',x===b));search(state.probe||state.stops.at(-1)||state.gps||state.origin,true);});
+  const kinds=$$('.category-bar [data-category]');
+  const nearbyFilter=mountHannunFilter({host:document.querySelector('.map-top'),title:'주변 장소 필터',
+    fields:[{key:'category',label:'장소 종류',initial:'all',options:kinds.map(b=>[b.dataset.category,b.textContent])},
+      {key:'radius',label:'탐색 반경',initial:'500',options:Array.from($('radius').options,o=>[o.value,o.text])}],
+    read:()=>state,
+    apply:({category,radius})=>{
+      state.category=category;state.radius=Number(radius);$('radius').value=radius;
+      kinds.forEach(b=>b.classList.toggle('selected',b.dataset.category===category));
+      if(handle)search(state.probe||state.stops.at(-1)||state.gps||state.origin,false);
+      else $('search-status').textContent='필터를 저장했습니다. 지도를 불러온 뒤 탐색할 위치를 선택하세요.';
+    }
+  });
+  nearbyFilter.entry.style.pointerEvents='auto';
+  document.querySelector('.map-top').prepend(nearbyFilter.entry);
+  for(const node of kinds)node.addEventListener('click',()=>queueMicrotask(nearbyFilter.refresh));
+  $('radius').addEventListener('change',()=>queueMicrotask(nearbyFilter.refresh));
   $('radius').onchange=()=>{state.radius=Number($('radius').value);search(state.probe||state.gps||state.origin,true);};
   $('view-mode').onclick=()=>{state.pitch=state.pitch===0?45:state.pitch===45?60:0;$('view-mode').textContent=state.pitch===0?'2D':state.pitch===45?'2.5D':'3D';map.easeTo({pitch:state.pitch});if(state.pitch===60&&!map.getLayer('buildings-3d')){const building=map.getStyle().layers.find(l=>l['source-layer']==='building'&&l.type==='fill');if(building)map.addLayer({id:'buildings-3d',type:'fill-extrusion',source:building.source,'source-layer':'building',minzoom:14,paint:{'fill-extrusion-color':'#bbcdbf','fill-extrusion-height':['to-number',['coalesce',['get','render_height'],['get','height']],8],'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':.75}});}};
   $('north').onclick=()=>{const follow=$('north').dataset.follow!=='true';$('north').dataset.follow=String(follow);$('north').textContent=follow?'방향 ↑':'N ↑';map.easeTo({bearing:follow?state.heading:0});enableOrientation();};
